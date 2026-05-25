@@ -1,4 +1,17 @@
-.PHONY: up down logs migrate shell test lint web-dev web-build demo demo-memory benchmark-trustagent worker orchestrator-dev demo-orchestrator
+.PHONY: help up down logs migrate shell test lint web-dev web-build demo demo-memory benchmark-trustagent worker orchestrator-dev demo-orchestrator
+
+help:
+	@echo "Warden — common commands"
+	@echo "  make up                 Start full stack (postgres, redis, core, web, worker)"
+	@echo "  make down               Stop all services"
+	@echo "  make migrate            Run Alembic migrations"
+	@echo "  make test               Backend pytest"
+	@echo "  make demo               Payment approval demo"
+	@echo "  make demo-orchestrator  Task run demo (payment-flow)"
+	@echo "  make demo-memory        Memory governance demo"
+	@echo "  make benchmark-trustagent  TrustAgent evaluation suite"
+	@echo "  make worker             Run orchestrator worker locally"
+	@echo "  make web-dev            Next.js dev server (:3001)"
 
 up:
 	docker compose up -d --build

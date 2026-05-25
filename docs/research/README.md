@@ -37,6 +37,26 @@ Warden adds **task orchestration with governance** — runs, schedules, event tr
 
 Implementation: `apps/core/warden/orchestrator/`, `apps/worker/`, dashboard `/tasks`, `/runs`, `/schedules`, `/queues`.
 
+```bash
+make demo-orchestrator
+make worker
+```
+
+Dashboard: `/tasks` · `/runs` · `/schedules` · `/queues`
+
+## Running experiments
+
+```bash
+make up
+make demo-memory          # memory threat scenarios
+make demo-orchestrator    # task orchestration demo
+make benchmark-trustagent # full evaluation suite
+curl http://localhost:8001/v1/research/taxonomy
+curl http://localhost:8001/v1/evaluation/runs
+```
+
+Dashboard: `/threats`, `/research`, `/reports`, `/memory`, `/sessions`, `/runs`
+
 ## Intrinsic modules (TrustAgent §2)
 
 ```
@@ -66,15 +86,3 @@ Agent↔Env       → Environment tags, rate limits, audit ledger
 ```
 
 Also cite TrustAgent survey: Yu et al., arXiv:2503.09648, 2025.
-
-## Running experiments
-
-```bash
-make up
-make demo-memory          # memory threat scenarios
-make benchmark-trustagent # full evaluation suite
-curl http://localhost:8001/v1/research/taxonomy
-curl http://localhost:8001/v1/evaluation/runs
-```
-
-Dashboard: `/threats`, `/research`, `/reports`, `/memory`, `/sessions`

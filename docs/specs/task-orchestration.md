@@ -132,3 +132,75 @@ Generic waits use `POST /v1/runs/{id}/waits` and `POST /v1/waitpoints/{id}/compl
 | Pause queue | `warden:queue:paused:{queue_name}` |
 
 Worker: `make worker` or docker `worker` service. Scheduler tick runs in the same process.
+
+---
+
+## Seeded tasks
+
+Migration 005 registers two default tasks:
+
+| Task ID | Steps | Use case |
+|---------|-------|----------|
+| `payment-flow` | validate → send-payment → notify-finance | Demo with `$5000` payload hits approval |
+| `notify-vendor` | send notification | Simple governed notification |
+
+## Python SDK
+
+```python
+from warden_sdk import task, trigger, trigger_and_wait, batch_trigger
+
+@task("my-task", retry={"max_attempts": 3})
+async def my_task(payload: dict): ...
+
+run = await trigger("payment-flow", payload={"amount": 5000}, tags=["demo"])
+runs = await batch_trigger("notify-vendor", items=[{"payload": {"to": "a"}}, {"payload": {"to": "b"}}])
+finished = await trigger_and_wait("payment-flow", payload={"amount": 50})
+```
+
+Set `WARDEN_API_URL=http://localhost:8001` (default).
+
+## Event triggers
+
+Register a mapping, then ingest events:
+
+```bash
+# Register: invoice.paid → notify-vendor (only USD)
+curl -X POST http://localhost:8001/v1/triggers \
+  -d '{"event_name":"invoice.paid","task_id":"notify-vendor","filter":{"currency":"USD"}}'
+
+# Fire event
+curl -X POST http://localhost:8001/v1/triggers/events \
+  -d '{"event_name":"invoice.paid","payload":{"currency":"USD","vendor":"acme"}}'
+```
+
+## Run statuses
+
+| Status | Meaning |
+|--------|---------|
+| `pending` | Created, not queued |
+| `delayed` | Waiting for `delay_until` |
+| `queued` | On Redis stream |
+| `executing` | Worker claimed |
+| `waiting` | Blocked on wait token |
+| `waiting_approval` | Blocked on human approval (Inbox) |
+| `completed` | Success |
+| `failed` | Exhausted retries or hard fail |
+| `canceled` | User cancel |
+| `timed_out` | Max duration or wait timeout |
+| `crashed` | Stale worker heartbeat |
+| `expired` | TTL exceeded |
+
+## Troubleshooting
+
+| Symptom | Check |
+|---------|-------|
+| Run stuck in `queued` | Worker running? `docker compose ps worker` or `make worker` |
+| Run stuck in `waiting_approval` | Approve in Inbox or `POST /v1/approvals/{id}/decide` |
+| No live updates on dashboard | Redis up; SSE at `/v1/runs/stream/events` |
+| Schedule not firing | Worker scheduler tick; check `next_run_at` on schedule |
+
+## Related docs
+
+- [Worker README](../../apps/worker/README.md)
+- [Deploy guide](../../deploy/README.md)
+- [Root README](../../README.md)
