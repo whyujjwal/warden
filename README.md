@@ -62,6 +62,9 @@ make demo
 | **Threats** | `/threats` | TrustAgent threat matrix + live audit activity |
 | **Research** | `/research` | Benchmark scenarios, run evaluation, metrics |
 | **Reports** | `/reports` | Exportable experiment reports (JSON) |
+| **Tasks** | `/tasks` | Task definitions (orchestrator — *planned*) |
+| **Runs** | `/runs` | Task run explorer (orchestrator — *planned*) |
+| **Schedules** | `/schedules` | Cron schedules (orchestrator — *planned*) |
 
 ## Research program
 
@@ -102,6 +105,36 @@ curl -X POST http://localhost:8001/v1/memory/writes/request \
 ```
 
 See `docs/specs/trustagent-memory-governance.md` and `packages/adapters/trustagent/README.md`.
+
+## Orchestrator
+
+Warden includes **task orchestration with governance**: tasks, runs, schedules, event triggers, waits, retries, queues, and batch triggers — with policy and approval on every gated step.
+
+| Feature | Path |
+|---------|------|
+| Task definitions | `POST/GET /v1/tasks` |
+| Trigger / batch | `POST /v1/tasks/{id}/trigger` · `POST /v1/tasks/{id}/batch-trigger` |
+| Event triggers | `POST /v1/triggers/events` · `POST/GET /v1/triggers` |
+| Runs | `GET /v1/runs` · `GET /v1/runs/{id}` · cancel/replay/metadata/tags |
+| Schedules | CRUD `/v1/schedules` |
+| Wait tokens | `POST /v1/runs/{id}/waits` · `POST /v1/waitpoints/{id}/complete` |
+| Queues | `GET /v1/queues` · pause/resume |
+| Live runs | `GET /v1/runs/stream/events` |
+| Governance on steps | `POST /v1/actions/request` per step |
+
+```bash
+make up && make migrate
+make worker                    # queue consumer + scheduler
+make demo-orchestrator         # payment-flow with auto-approval
+
+curl -X POST http://localhost:8001/v1/tasks/payment-flow/trigger \
+  -H "Content-Type: application/json" \
+  -d '{"payload":{"amount":5000},"agent_id":"550e8400-e29b-41d4-a716-446655440000"}'
+```
+
+Dashboard: `/tasks` · `/runs` · `/schedules` · `/queues`
+
+Docs: [`docs/specs/task-orchestration.md`](docs/specs/task-orchestration.md)
 
 ## Agent runtime features
 
@@ -233,12 +266,15 @@ Verify with `HMAC-SHA256(secret, timestamp + "." + body)`. Failed callbacks are 
 ```
 warden/
 ├── apps/
-│   ├── core/       # FastAPI engine
+│   ├── core/       # FastAPI engine + orchestrator
 │   ├── web/        # Next.js dashboard
+│   ├── worker/     # Run queue consumer + scheduler
 │   └── gateway/    # MCP gateway
 ├── packages/
-│   ├── sdk-py/     # @guard decorator
-│   └── adapters/   # Hermes, OpenClaw, etc.
+│   ├── sdk-py/     # @guard + @task decorators
+│   └── adapters/   # Hermes, OpenClaw, TrustAgent, etc.
+├── docs/
+│   └── specs/      # task-orchestration, memory governance
 ├── scripts/        # Demo scripts
 └── docker-compose.yml
 ```

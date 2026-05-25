@@ -707,6 +707,8 @@ async def decide_approval(
     body: ApprovalDecideRequest,
     session: AsyncSession = Depends(get_session),
     approvals: ApprovalService = Depends(get_approval_service),
+    redis: aioredis.Redis = Depends(get_redis),
+    policy_engine: PolicyEngine = Depends(get_policy_engine),
 ) -> ApprovalDecideResponse:
     try:
         result = await approvals.decide(
@@ -718,10 +720,11 @@ async def decide_approval(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    action = await session.get(Action, result.action_id) if result.action_id else None
+
     # Finalize memory writes after approval
-    if result.action_id and result.status in (ApprovalStatus.APPROVED, ApprovalStatus.EDITED):
-        action = await session.get(Action, result.action_id)
-        if action and action.type.startswith("memory."):
+    if action and result.status in (ApprovalStatus.APPROVED, ApprovalStatus.EDITED):
+        if action.type.startswith("memory."):
             write_id = action.payload.get("write_request_id")
             if write_id and body.approved:
                 memory = MemoryService(session)
@@ -729,6 +732,26 @@ async def decide_approval(
                     write_request_id=UUID(write_id),
                     edited_payload=body.edited_payload,
                 )
+
+    # Resume orchestrator run when action was gated from a task step
+    if action and action.payload.get("run_id"):
+        from warden.orchestrator.queue import RunQueue
+        from warden.orchestrator.service import OrchestratorService
+
+        orchestrator = OrchestratorService(session, RunQueue(redis))
+        approved = result.status in (ApprovalStatus.APPROVED, ApprovalStatus.EDITED)
+        await orchestrator.resume_after_approval(
+            UUID(action.payload["run_id"]),
+            approved=approved,
+            output=body.edited_payload or action.payload,
+        )
+        if approved:
+            await orchestrator.advance_run(
+                UUID(action.payload["run_id"]),
+                policy_engine=policy_engine,
+                approvals=approvals,
+                agent_id=action.agent_id,
+            )
 
     await session.commit()
 

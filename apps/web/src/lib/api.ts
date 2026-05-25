@@ -7,6 +7,7 @@ import type {
   AuditEvent,
   ConsolidateResult,
   ContextRef,
+  CreateScheduleRequest,
   DashboardStats,
   EvaluateRetrievalRequest,
   EvaluateRetrievalResponse,
@@ -19,14 +20,19 @@ import type {
   MemoryWriteResponse,
   PolicyDocument,
   PolicyEvaluation,
+  QueueStatus,
   RateLimitStatus,
   RegisterContextRequest,
   RegisterContextResponse,
+  Schedule,
   SessionMemoryRisk,
   SessionSummary,
+  TaskDefinition,
+  TaskRun,
   TaxonomyLive,
   TaxonomyMatrix,
   TraceNode,
+  TriggerTaskRequest,
 } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
@@ -153,4 +159,39 @@ export const warden = {
   listEvaluationRuns: (limit = 20) =>
     api<EvaluationRun[]>(`/v1/evaluation/runs?limit=${limit}`),
   getExperimentReport: () => api<ExperimentReport>("/v1/reports/experiment/latest"),
+
+  listTasks: () => api<TaskDefinition[]>("/v1/tasks"),
+  getTask: (id: string) => api<TaskDefinition>(`/v1/tasks/${id}`),
+  triggerTask: (id: string, body?: TriggerTaskRequest) =>
+    api<TaskRun>(`/v1/tasks/${id}/trigger`, {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+  listRuns: (params?: { task_id?: string; status?: string; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.task_id) q.set("task_id", params.task_id);
+    if (params?.status) q.set("status", params.status);
+    if (params?.limit) q.set("limit", String(params.limit));
+    const qs = q.toString();
+    return api<TaskRun[]>(`/v1/runs${qs ? `?${qs}` : ""}`);
+  },
+  getRun: (id: string) => api<TaskRun>(`/v1/runs/${id}`),
+  cancelRun: (id: string) =>
+    api<TaskRun>(`/v1/runs/${id}/cancel`, { method: "POST" }),
+  replayRun: (id: string) =>
+    api<TaskRun>(`/v1/runs/${id}/replay`, { method: "POST" }),
+  listSchedules: (taskId?: string) => {
+    const qs = taskId ? `?task_id=${encodeURIComponent(taskId)}` : "";
+    return api<Schedule[]>(`/v1/schedules${qs}`);
+  },
+  createSchedule: (body: CreateScheduleRequest) =>
+    api<Schedule>("/v1/schedules", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listQueues: () => api<QueueStatus[]>("/v1/queues"),
+  pauseQueue: (name: string) =>
+    api<QueueStatus>(`/v1/queues/${encodeURIComponent(name)}/pause`, { method: "POST" }),
+  resumeQueue: (name: string) =>
+    api<QueueStatus>(`/v1/queues/${encodeURIComponent(name)}/resume`, { method: "POST" }),
 };

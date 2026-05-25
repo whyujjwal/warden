@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { warden } from "@/lib/api";
 import type { ApprovalSummary, AuditEvent, DashboardStats } from "@/lib/types";
+import { LiveRuns } from "@/components/LiveRuns";
 import { PageHeader } from "@/components/PageHeader";
 import { StatCard } from "@/components/StatCard";
 import { formatDate, statusBadge, truncateHash } from "@/lib/utils";
@@ -35,9 +36,12 @@ export default async function DashboardPage() {
         title="Control Tower"
         description={`Warden v${health?.version || "?"} — system of record for agent actions`}
         actions={
-          <Link href="/simulate" className="btn-primary">
-            Simulate Action
-          </Link>
+          <>
+            <LiveRuns />
+            <Link href="/simulate" className="btn-primary">
+              Simulate Action
+            </Link>
+          </>
         }
       />
 

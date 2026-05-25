@@ -37,6 +37,7 @@ from warden_sdk.memory import (
     propose_assertion as _propose_assertion,
     register_context as _register_context,
 )
+from warden_sdk.task import TaskRun, trigger as _trigger_task
 
 
 def _default_api() -> str:
@@ -309,6 +310,30 @@ class WardenAgent:
             context_ref_id=context_ref_id,
             verification=verification,
             pii_labels=pii_labels,
+            client=self._ensure(),
+        )
+
+    async def trigger_task(
+        self,
+        task_id: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        idempotency_key: str | None = None,
+        delay_seconds: int | None = None,
+        tags: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+        priority: int = 0,
+    ) -> TaskRun:
+        """Enqueue an orchestrator task run scoped to this agent."""
+        return await _trigger_task(
+            task_id,
+            payload=payload,
+            agent_id=self.agent_id,
+            idempotency_key=idempotency_key,
+            delay_seconds=delay_seconds,
+            tags=tags,
+            metadata=metadata,
+            priority=priority,
             client=self._ensure(),
         )
 

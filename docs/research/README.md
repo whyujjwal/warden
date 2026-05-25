@@ -23,8 +23,19 @@ Warden is **not** a replacement for benchmarks like Agent-SafetyBench or AgentDo
 | [Architecture](./architecture.md) | System design, data flows, module boundaries |
 | [Threat taxonomy](./threat-taxonomy.md) | TrustAgent → Warden control mapping |
 | [Memory governance](../specs/trustagent-memory-governance.md) | Memory layer spec (§2.2) |
+| [Task orchestration](../specs/task-orchestration.md) | Task runs; orchestrator executes, Warden governs |
 | [Benchmarks](./benchmarks.md) | Reproducible evaluation scenarios |
 | [Roadmap](./roadmap.md) | Research milestones |
+
+## Orchestrator
+
+Warden adds **task orchestration with governance** — runs, schedules, event triggers, waits, and retries with policy/approval on every gated step.
+
+| Doc | Purpose |
+|-----|---------|
+| [Task orchestration](../specs/task-orchestration.md) | `run_id` ↔ `action_id` linkage, approval-as-wait |
+
+Implementation: `apps/core/warden/orchestrator/`, `apps/worker/`, dashboard `/tasks`, `/runs`, `/schedules`, `/queues`.
 
 ## Intrinsic modules (TrustAgent §2)
 
@@ -32,6 +43,7 @@ Warden is **not** a replacement for benchmarks like Agent-SafetyBench or AgentDo
 Brain (LLM)     → Policy gate on reasoning + trace context
 Memory          → Hash refs, assertions, retrieval evaluate
 Tools           → Action request / batch evaluate / proxy gate
+Orchestrator    → Task runs, schedules, waits (governance on each step)
 ```
 
 ## Extrinsic modules (TrustAgent §3)

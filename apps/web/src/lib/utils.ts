@@ -58,6 +58,21 @@ export function statusBadge(status: string) {
       return cn(base, "bg-red-950/60 text-warden-danger border border-red-800/40");
     case "expired":
       return cn(base, "bg-slate-900/60 text-warden-muted border border-warden-border");
+    case "executing":
+    case "queued":
+      return cn(base, "bg-sky-950/60 text-warden-info border border-sky-800/40");
+    case "completed":
+      return cn(base, "bg-emerald-950/60 text-warden-success border border-emerald-800/40");
+    case "failed":
+    case "crashed":
+    case "timed_out":
+      return cn(base, "bg-red-950/60 text-warden-danger border border-red-800/40");
+    case "canceled":
+      return cn(base, "bg-slate-900/60 text-warden-muted border border-warden-border");
+    case "waiting":
+    case "waiting_approval":
+    case "delayed":
+      return cn(base, "bg-amber-950/60 text-warden-accent border border-amber-800/40");
     default:
       return cn(base, "bg-slate-900/60 text-warden-muted border border-warden-border");
   }

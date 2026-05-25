@@ -50,6 +50,24 @@ services:
       sh -c "alembic upgrade head &&
              uvicorn warden.main:app --host 0.0.0.0 --port 8000 --reload"
 
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-warden}:${POSTGRES_PASSWORD:-warden}@postgres:5432/${POSTGRES_DB:-warden}
+      REDIS_URL: redis://redis:6379/0
+      WARDEN_ENV: ${WARDEN_ENV:-development}
+      WARDEN_WORKER_ID: ${WARDEN_WORKER_ID:-worker-1}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      core:
+        condition: service_started
+    command: python -m warden_worker.main
+
   web:
     build:
       context: ./apps/web

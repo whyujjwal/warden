@@ -9,6 +9,7 @@ from warden import __version__
 from warden.api.deps import callback_replay_worker, expiry_worker
 from warden.api.routes import router
 from warden.api.memory_routes import router as memory_router
+from warden.api.orchestrator_routes import router as orchestrator_router
 from warden.api.research_routes import router as research_router
 from warden.api.schemas import HealthResponse
 from warden.config import settings
@@ -47,6 +48,7 @@ app.add_middleware(
 
 app.include_router(router)
 app.include_router(memory_router)
+app.include_router(orchestrator_router)
 app.include_router(research_router)
 
 

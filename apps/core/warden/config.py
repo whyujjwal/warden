@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     slack_webhook_url: str | None = None
     api_public_url: str = "http://localhost:8000"
 
+    worker_id: str = "worker-1"
+    worker_consumer_group: str = "warden-workers"
+    worker_poll_block_ms: int = 5000
+    worker_batch_size: int = 10
+    scheduler_interval_seconds: int = 30
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

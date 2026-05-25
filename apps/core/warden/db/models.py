@@ -306,6 +306,149 @@ class MemoryWriteRequest(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class TaskDefinition(Base):
+    """Orchestrator task definition — multi-step workflow spec."""
+
+    __tablename__ = "task_definitions"
+
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    retry_config: Mapped[dict] = mapped_column(JSONB, default=dict)
+    queue_config: Mapped[dict] = mapped_column(JSONB, default=dict)
+    steps: Mapped[list] = mapped_column(JSONB, default=list)
+    handler_type: Mapped[str] = mapped_column(String(64), default="inline")
+    webhook_url: Mapped[str | None] = mapped_column(String(1024))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    machine: Mapped[str] = mapped_column(String(64), default="default")
+    max_duration_seconds: Mapped[int | None] = mapped_column()
+    ttl_seconds: Mapped[int | None] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    runs: Mapped[list["TaskRun"]] = relationship(back_populates="task")
+    schedules: Mapped[list["Schedule"]] = relationship(back_populates="task")
+
+
+class TaskRun(Base):
+    """Single execution of a task definition."""
+
+    __tablename__ = "task_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("task_definitions.id"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)
+    payload: Mapped[dict] = mapped_column(JSONB, default=dict)
+    output: Mapped[dict | list | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
+    attempt: Mapped[int] = mapped_column(default=1)
+    max_attempts: Mapped[int] = mapped_column(default=3)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
+    delay_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tags: Mapped[list] = mapped_column(JSONB, default=list)
+    run_metadata: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    trace_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("agents.id"))
+    priority: Mapped[int] = mapped_column(default=0)
+    queue_name: Mapped[str] = mapped_column(String(64), default="default")
+    checkpoint: Mapped[dict | None] = mapped_column(JSONB)
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    task: Mapped["TaskDefinition"] = relationship(back_populates="runs")
+    steps: Mapped[list["StepRun"]] = relationship(back_populates="run", order_by="StepRun.step_index")
+    wait_tokens: Mapped[list["WaitToken"]] = relationship(back_populates="run")
+
+
+class StepRun(Base):
+    """Per-step execution record within a task run."""
+
+    __tablename__ = "step_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("task_runs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    step_index: Mapped[int] = mapped_column(nullable=False)
+    step_name: Mapped[str] = mapped_column(String(255), default="")
+    action_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("actions.id")
+    )
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("approval_requests.id")
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    input_data: Mapped[dict] = mapped_column("input", JSONB, default=dict)
+    output_data: Mapped[dict | list | None] = mapped_column("output", JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
+
+    run: Mapped["TaskRun"] = relationship(back_populates="steps")
+    wait_tokens: Mapped[list["WaitToken"]] = relationship(back_populates="step")
+
+
+class Schedule(Base):
+    """Cron schedule for recurring task triggers."""
+
+    __tablename__ = "schedules"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("task_definitions.id"), nullable=False, index=True
+    )
+    cron: Mapped[str] = mapped_column(String(128), nullable=False)
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    payload_template: Mapped[dict] = mapped_column("payload", JSONB, default=dict)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    deduplication_key: Mapped[str | None] = mapped_column(String(128))
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    task: Mapped["TaskDefinition"] = relationship(back_populates="schedules")
+
+
+class EventTrigger(Base):
+    """Maps inbound events to task triggers."""
+
+    __tablename__ = "event_triggers"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    event_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    task_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("task_definitions.id"), nullable=False, index=True
+    )
+    filter: Mapped[dict] = mapped_column(JSONB, default=dict)
+    payload_template: Mapped[dict] = mapped_column(JSONB, default=dict)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    task: Mapped["TaskDefinition"] = relationship()
+
+
+class WaitToken(Base):
+    """Human-in-the-loop wait point — resume run when completed."""
+
+    __tablename__ = "wait_tokens"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("task_runs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    step_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("step_runs.id", ondelete="SET NULL")
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    timeout_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    data: Mapped[dict] = mapped_column(JSONB, default=dict)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    run: Mapped["TaskRun"] = relationship(back_populates="wait_tokens")
+    step: Mapped["StepRun | None"] = relationship(back_populates="wait_tokens")
+
+
 class EvaluationRun(Base):
     """TrustAgent benchmark run results for research reproducibility."""
 

@@ -18,6 +18,13 @@ const NAV = [
   { href: "/simulate", label: "Simulate", icon: "▶" },
 ];
 
+const ORCHESTRATOR_NAV = [
+  { href: "/tasks", label: "Tasks", icon: "⎈" },
+  { href: "/runs", label: "Runs", icon: "⟳" },
+  { href: "/schedules", label: "Schedules", icon: "⏱" },
+  { href: "/queues", label: "Queues", icon: "▥" },
+];
+
 const RESEARCH_NAV = [
   { href: "/threats", label: "Threats", icon: "⚠" },
   { href: "/research", label: "Research", icon: "◧" },
@@ -62,6 +69,32 @@ export function Sidebar() {
             </Link>
           );
         })}
+
+        <div className="pt-4">
+          <p className="mb-2 px-3 font-mono text-[10px] uppercase tracking-[0.2em] text-warden-muted">
+            Orchestrator
+          </p>
+          {ORCHESTRATOR_NAV.map((item) => {
+            const active =
+              pathname === item.href ||
+              (item.href !== "/" && pathname.startsWith(`${item.href}/`));
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  "flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-all",
+                  active
+                    ? "bg-amber-950/30 text-warden-accent border border-amber-900/30"
+                    : "text-warden-muted hover:bg-warden-border/30 hover:text-warden-text"
+                )}
+              >
+                <span className="font-mono text-base opacity-70">{item.icon}</span>
+                {item.label}
+              </Link>
+            );
+          })}
+        </div>
 
         <div className="pt-4">
           <p className="mb-2 px-3 font-mono text-[10px] uppercase tracking-[0.2em] text-warden-muted">

@@ -330,3 +330,126 @@ export interface EvaluateRetrievalResponse {
   approval_required_count: number;
   recommendation: string;
 }
+
+export type RunStatus =
+  | "pending"
+  | "delayed"
+  | "queued"
+  | "executing"
+  | "waiting"
+  | "waiting_approval"
+  | "completed"
+  | "canceled"
+  | "failed"
+  | "timed_out"
+  | "crashed"
+  | "expired";
+
+export type StepStatus =
+  | "pending"
+  | "executing"
+  | "waiting_approval"
+  | "completed"
+  | "failed"
+  | "skipped";
+
+export interface TaskStepDefinition {
+  name?: string;
+  type?: string;
+  [key: string]: unknown;
+}
+
+export interface TaskDefinition {
+  id: string;
+  name: string;
+  description: string;
+  steps: TaskStepDefinition[];
+  retry_config: Record<string, unknown>;
+  queue_config: Record<string, unknown>;
+  handler_type: string;
+  webhook_url: string | null;
+  active: boolean;
+  machine: string;
+  max_duration_seconds: number | null;
+  ttl_seconds: number | null;
+  created_at: string;
+}
+
+export interface StepRun {
+  id: string;
+  run_id: string;
+  step_index: number;
+  step_name: string;
+  action_id: string | null;
+  approval_id: string | null;
+  status: StepStatus | string;
+  input: Record<string, unknown>;
+  output: unknown;
+  error: string | null;
+}
+
+export interface TaskRun {
+  id: string;
+  task_id: string;
+  status: RunStatus | string;
+  payload: Record<string, unknown>;
+  output: unknown;
+  error: string | null;
+  attempt: number;
+  max_attempts: number;
+  idempotency_key: string | null;
+  delay_until: string | null;
+  tags: string[];
+  metadata: Record<string, unknown>;
+  trace_id: string | null;
+  agent_id: string | null;
+  priority: number;
+  queue_name: string;
+  checkpoint: Record<string, unknown> | null;
+  scheduled_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+  steps?: StepRun[];
+}
+
+export interface Schedule {
+  id: string;
+  task_id: string;
+  cron: string;
+  timezone: string;
+  payload: Record<string, unknown>;
+  active: boolean;
+  deduplication_key: string | null;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  created_at: string;
+}
+
+export interface QueueStatus {
+  name: string;
+  depth: number;
+  paused: boolean;
+  concurrency_limit: number;
+  active_runs: number;
+  queued_runs: number;
+}
+
+export interface TriggerTaskRequest {
+  payload?: Record<string, unknown>;
+  agent_id?: string;
+  idempotency_key?: string;
+  delay_seconds?: number;
+  tags?: string[];
+  metadata?: Record<string, unknown>;
+  priority?: number;
+}
+
+export interface CreateScheduleRequest {
+  task_id: string;
+  cron: string;
+  timezone?: string;
+  payload?: Record<string, unknown>;
+  active?: boolean;
+  deduplication_key?: string;
+}

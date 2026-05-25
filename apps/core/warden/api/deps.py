@@ -7,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from warden.approvals.service import ApprovalService
 from warden.db.session import get_session
 from warden.killswitch.service import KillSwitchService
+from warden.orchestrator.queue import RunQueue
+from warden.orchestrator.service import OrchestratorService
 from warden.policy.engine import PolicyEngine
 from warden.ratelimit.service import RateLimitService
 
@@ -39,6 +41,13 @@ async def get_kill_switch(redis: aioredis.Redis = Depends(get_redis)) -> KillSwi
 
 async def get_rate_limiter(redis: aioredis.Redis = Depends(get_redis)) -> RateLimitService:
     return RateLimitService(redis)
+
+
+async def get_orchestrator_service(
+    session: AsyncSession = Depends(get_session),
+    redis: aioredis.Redis = Depends(get_redis),
+) -> OrchestratorService:
+    return OrchestratorService(session, RunQueue(redis))
 
 
 async def expiry_worker(app) -> None:

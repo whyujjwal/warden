@@ -212,6 +212,72 @@ async def propose_memory_write(
     return json.dumps(data, indent=2)
 
 
+@mcp.tool()
+async def trigger_task(
+    task_id: str,
+    payload: dict[str, Any] | None = None,
+    agent_id: str | None = None,
+    idempotency_key: str | None = None,
+    delay_seconds: int | None = None,
+    tags: list[str] | None = None,
+    metadata: dict[str, Any] | None = None,
+    priority: int = 0,
+) -> str:
+    """Enqueue an orchestrator task run through Warden Core."""
+    body: dict[str, Any] = {
+        "payload": payload or {},
+        "priority": priority,
+    }
+    if agent_id is not None:
+        body["agent_id"] = agent_id
+    else:
+        body["agent_id"] = DEFAULT_AGENT_ID
+    if idempotency_key is not None:
+        body["idempotency_key"] = idempotency_key
+    if delay_seconds is not None:
+        body["delay_seconds"] = delay_seconds
+    if tags:
+        body["tags"] = tags
+    if metadata:
+        body["metadata"] = metadata
+    data = await _post(f"/v1/tasks/{task_id}/trigger", body)
+    return json.dumps(data, indent=2)
+
+
+@mcp.tool()
+async def get_run(run_id: str) -> str:
+    """Fetch a task run by id (status, steps, metadata)."""
+    return json.dumps(await _get(f"/v1/runs/{run_id}"), indent=2)
+
+
+@mcp.tool()
+async def list_runs(
+    task_id: str | None = None,
+    status: str | None = None,
+    limit: int = 50,
+) -> str:
+    """List recent task runs with optional filters."""
+    params = [f"limit={limit}"]
+    if task_id:
+        params.append(f"task_id={task_id}")
+    if status:
+        params.append(f"status={status}")
+    query = "&".join(params)
+    return json.dumps(await _get(f"/v1/runs?{query}"), indent=2)
+
+
+@mcp.tool()
+async def complete_waitpoint(
+    waitpoint_id: str,
+    data: dict[str, Any] | None = None,
+) -> str:
+    """Complete a human-in-the-loop waitpoint and resume the paused run."""
+    result = await _post(
+        f"/v1/waitpoints/{waitpoint_id}/complete",
+        {"data": data or {}},
+    )
+    return json.dumps(result, indent=2)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Warden MCP gateway")

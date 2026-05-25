@@ -12,6 +12,7 @@ dependencies = [
     "pydantic>=2.10.0",
     "pydantic-settings>=2.6.0",
     "redis>=5.2.0",
+    "croniter>=2.0.0",
     "httpx>=0.28.0",
     "python-multipart>=0.0.18",
 ]
