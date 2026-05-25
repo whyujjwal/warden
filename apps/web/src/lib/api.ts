@@ -1,5 +1,6 @@
 import type {
   ActionResponse,
+  ActionSummary,
   AgentSummary,
   ApprovalSummary,
   AuditEvent,
@@ -7,9 +8,13 @@ import type {
   KillSwitchStatus,
   PolicyDocument,
   PolicyEvaluation,
+  RateLimitStatus,
+  TraceNode,
 } from "./types";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
+
+export const WARDEN_API_URL = API_URL;
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
@@ -31,6 +36,13 @@ export const warden = {
   dashboard: () => api<DashboardStats>("/v1/dashboard/stats"),
   agents: () => api<AgentSummary[]>("/v1/agents"),
   agent: (id: string) => api<AgentSummary>(`/v1/agents/${id}`),
+  agentActions: (id: string, limit = 100) =>
+    api<ActionSummary[]>(`/v1/agents/${id}/actions?limit=${limit}`),
+  agentRateLimit: (id: string) => api<RateLimitStatus>(`/v1/agents/${id}/ratelimit`),
+  resetAgentRateLimit: (id: string) =>
+    api<{ status: string }>(`/v1/agents/${id}/ratelimit`, { method: "DELETE" }),
+  traces: (limit = 50) => api<TraceNode[]>(`/v1/traces?limit=${limit}`),
+  trace: (id: string) => api<TraceNode>(`/v1/traces/${id}`),
   approvals: (status?: string) =>
     api<ApprovalSummary[]>(`/v1/approvals${status ? `?status=${status}` : ""}`),
   decideApproval: (id: string, approved: boolean) =>

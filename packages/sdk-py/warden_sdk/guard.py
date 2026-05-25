@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import httpx
 
-WARDEN_API_URL = os.environ.get("WARDEN_API_URL", "http://localhost:8000")
+WARDEN_API_URL = os.environ.get("WARDEN_API_URL", "http://localhost:8001")
 
 
 class WardenBlocked(Exception):

@@ -10,6 +10,8 @@ export interface DashboardStats {
   kill_switch_active: boolean;
   global_halt: boolean;
   quarantined_count: number;
+  avg_risk_score: number;
+  rate_limited_agents: number;
 }
 
 export interface AgentSummary {
@@ -21,6 +23,40 @@ export interface AgentSummary {
   scopes: unknown[];
   created_at: string;
   action_count: number;
+  rate_limit_count?: number | null;
+  rate_limit_limit?: number | null;
+}
+
+export interface ActionSummary {
+  id: string;
+  agent_id: string;
+  type: string;
+  payload: Record<string, unknown>;
+  decision: string | null;
+  risk_score: number | null;
+  trace_id: string | null;
+  parent_trace_id: string | null;
+  session_id: string | null;
+  reasoning: string | null;
+  proposed_at: string;
+}
+
+export interface TraceNode {
+  trace_id: string;
+  agent_id: string;
+  actions: ActionSummary[];
+  started_at: string;
+  ended_at: string | null;
+  total_risk: number;
+  decisions: Record<string, number>;
+}
+
+export interface RateLimitStatus {
+  agent_id: string;
+  count: number;
+  limit: number;
+  window_seconds: number;
+  allowed: boolean;
 }
 
 export interface ApprovalSummary {
@@ -33,6 +69,10 @@ export interface ApprovalSummary {
   created_at: string;
   action_type: string | null;
   action_payload: Record<string, unknown> | null;
+  risk_score?: number | null;
+  reasoning?: string | null;
+  callback_url?: string | null;
+  callback_status?: string | null;
 }
 
 export interface AuditEvent {
@@ -83,4 +123,10 @@ export interface ActionResponse {
   decision: Decision;
   approval_id: string | null;
   message: string;
+  risk_score?: number | null;
+  risk_tier?: string | null;
+  policy_version?: number | null;
+  trace_id?: string | null;
+  idempotent_replay?: boolean;
+  rate_limit_remaining?: number | null;
 }

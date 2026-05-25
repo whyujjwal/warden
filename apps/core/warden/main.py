@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from warden import __version__
-from warden.api.deps import expiry_worker
+from warden.api.deps import callback_replay_worker, expiry_worker
 from warden.api.routes import router
 from warden.api.schemas import HealthResponse
 from warden.config import settings
@@ -15,11 +15,16 @@ from warden.config import settings
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.redis = redis.from_url(settings.redis_url, decode_responses=True)
-    worker = asyncio.create_task(expiry_worker(app))
+    workers = [
+        asyncio.create_task(expiry_worker(app)),
+        asyncio.create_task(callback_replay_worker(app)),
+    ]
     yield
-    worker.cancel()
-    with suppress(asyncio.CancelledError):
-        await worker
+    for w in workers:
+        w.cancel()
+    for w in workers:
+        with suppress(asyncio.CancelledError):
+            await w
     await app.state.redis.aclose()
 
 

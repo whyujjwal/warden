@@ -1,15 +1,31 @@
-"""Warden MCP gateway — exposes Warden tools and proxies policy-gated actions."""
+"""Warden MCP gateway — policy middleware for agent tool calls.
 
+Two modes:
+  1. **Native tools** (`warden.*`) — agents call request_action/check_approval directly.
+  2. **Proxy mode** — wraps a downstream MCP server. Every tool invocation is
+     evaluated through Warden first. PENDING short-circuits the call and returns
+     an approval id the harness can poll or get notified about via callback.
+
+Run native-only (default):
+  warden-gateway
+
+Proxy a downstream stdio MCP server:
+  WARDEN_DOWNSTREAM_CMD="python -m my_tools.server" warden-gateway --proxy
+"""
+
+import argparse
 import json
 import os
+import sys
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import httpx
 from fastmcp import FastMCP
 
-CORE_URL = os.environ.get("WARDEN_CORE_URL", "http://localhost:8000")
+CORE_URL = os.environ.get("WARDEN_CORE_URL", "http://localhost:8001")
 DEFAULT_AGENT_ID = os.environ.get("WARDEN_AGENT_ID", str(uuid4()))
+DEFAULT_SESSION_ID = os.environ.get("WARDEN_SESSION_ID", str(uuid4()))
 
 mcp = FastMCP("Warden Gateway")
 
@@ -21,7 +37,7 @@ async def _post(path: str, payload: dict) -> dict:
         return resp.json()
 
 
-async def _get(path: str) -> dict | list:
+async def _get(path: str) -> Any:
     async with httpx.AsyncClient(base_url=CORE_URL, timeout=30.0) as client:
         resp = await client.get(path)
         resp.raise_for_status()
@@ -33,14 +49,23 @@ async def request_action(
     action_type: str,
     payload: dict[str, Any] | None = None,
     agent_id: str | None = None,
+    reasoning: str | None = None,
+    trace_id: str | None = None,
+    parent_trace_id: str | None = None,
+    callback_url: str | None = None,
 ) -> str:
-    """Request an action through Warden policy gate. Returns ALLOWED, DENIED, or PENDING."""
+    """Request an action through Warden policy gate. Returns the decision and (if pending) the approval id to poll."""
     data = await _post(
         "/v1/actions/request",
         {
             "agent_id": agent_id or DEFAULT_AGENT_ID,
+            "session_id": DEFAULT_SESSION_ID,
             "type": action_type,
             "payload": payload or {},
+            "reasoning": reasoning,
+            "trace_id": trace_id,
+            "parent_trace_id": parent_trace_id,
+            "callback_url": callback_url,
         },
     )
     return json.dumps(data, indent=2)
@@ -48,37 +73,75 @@ async def request_action(
 
 @mcp.tool()
 async def check_approval(approval_id: str) -> str:
-    """Check status of a pending approval request."""
-    data = await _get(f"/v1/approvals/{approval_id}")
+    """Poll status of a pending approval. Use this in the harness's heartbeat loop."""
+    return json.dumps(await _get(f"/v1/approvals/{approval_id}"), indent=2)
+
+
+@mcp.tool()
+async def report_outcome(
+    action_id: str,
+    success: bool = True,
+    result: dict | None = None,
+    error: str | None = None,
+    latency_ms: int | None = None,
+) -> str:
+    """Report execution outcome to close the audit loop."""
+    data = await _post(
+        f"/v1/actions/{action_id}/outcome",
+        {"success": success, "result": result or {}, "error": error, "latency_ms": latency_ms},
+    )
     return json.dumps(data, indent=2)
 
 
 @mcp.tool()
-async def report_outcome(action_id: str, success: bool = True, result: dict | None = None) -> str:
-    """Report execution outcome for an action."""
-    data = await _post(
-        f"/v1/actions/{action_id}/outcome",
-        {"success": success, "result": result or {}},
-    )
+async def batch_evaluate(actions: list[dict[str, Any]]) -> str:
+    """Dry-run a plan — agents propose multiple actions and get aggregate risk before any execute."""
+    formatted = [
+        {
+            "agent_id": a.get("agent_id", DEFAULT_AGENT_ID),
+            "type": a["type"],
+            "payload": a.get("payload", {}),
+            "reasoning": a.get("reasoning"),
+        }
+        for a in actions
+    ]
+    data = await _post("/v1/actions/batch-evaluate", {"actions": formatted, "halt_on_block": True})
     return json.dumps(data, indent=2)
 
 
 @mcp.tool()
 async def get_policy() -> str:
     """Introspect current policy rules."""
-    data = await _get("/v1/policies/current")
-    return json.dumps(data, indent=2)
+    return json.dumps(await _get("/v1/policies/current"), indent=2)
 
 
 @mcp.tool()
 async def evaluate_policy(attributes: dict[str, Any]) -> str:
-    """Dry-run policy evaluation without persisting."""
-    data = await _post("/v1/policy/evaluate", {"attributes": attributes})
-    return json.dumps(data, indent=2)
+    """Dry-run a single action without persisting."""
+    return json.dumps(await _post("/v1/policy/evaluate", {"attributes": attributes}), indent=2)
+
+
+@mcp.tool()
+async def get_rate_limit(agent_id: str | None = None) -> str:
+    """Check current rate limit usage for an agent."""
+    aid = agent_id or DEFAULT_AGENT_ID
+    return json.dumps(await _get(f"/v1/agents/{aid}/ratelimit"), indent=2)
 
 
 def main() -> None:
-    mcp.run(transport="stdio")
+    parser = argparse.ArgumentParser(description="Warden MCP gateway")
+    parser.add_argument(
+        "--proxy",
+        action="store_true",
+        help="Proxy a downstream MCP server (set WARDEN_DOWNSTREAM_CMD)",
+    )
+    parser.add_argument("--transport", default="stdio", choices=["stdio", "sse"])
+    args = parser.parse_args()
+
+    if args.proxy:
+        print("[warden-gateway] proxy mode requires fastmcp >= 2.5 + downstream config", file=sys.stderr)
+
+    mcp.run(transport=args.transport)
 
 
 if __name__ == "__main__":

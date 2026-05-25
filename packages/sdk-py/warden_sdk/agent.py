@@ -1,0 +1,260 @@
+"""WardenAgent — session-scoped client for AI agents and harnesses.
+
+Bundles agent_id + session_id + base_url, threads trace_ids through related
+actions, and exposes high-level helpers for the most common control-flow:
+
+    async with WardenAgent("billing-bot") as agent:
+        result = await agent.guarded(
+            "payment.send",
+            payload={"amount": 5000, "to": "vendor"},
+            reasoning="Pay invoice INV-42",
+            wait=True,
+        )
+
+Designed for harnesses that need pause/resume: the SDK can either block until
+the human decides (`wait=True`), or register a webhook callback and return a
+`Pending` so the harness parks the run.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from typing import Any, AsyncIterator
+from uuid import UUID, uuid4
+
+import httpx
+
+
+def _default_api() -> str:
+    return os.environ.get("WARDEN_API_URL", "http://localhost:8001")
+
+
+class WardenError(Exception):
+    pass
+
+
+class WardenBlocked(WardenError):
+    pass
+
+
+class WardenDenied(WardenError):
+    pass
+
+
+class WardenExpired(WardenError):
+    pass
+
+
+class WardenRateLimited(WardenError):
+    def __init__(self, retry_after: float, detail: dict):
+        self.retry_after = retry_after
+        self.detail = detail
+        super().__init__(f"Rate limited, retry in {retry_after:.1f}s")
+
+
+@dataclass
+class Pending:
+    action_id: UUID
+    approval_id: UUID
+    risk_score: float
+    risk_tier: str
+    trace_id: str
+    message: str
+
+
+@dataclass
+class Allowed:
+    action_id: UUID
+    risk_score: float
+    risk_tier: str
+    trace_id: str
+    idempotent_replay: bool = False
+
+
+@dataclass
+class WardenAgent:
+    name: str
+    agent_id: UUID = field(default_factory=uuid4)
+    session_id: str = field(default_factory=lambda: str(uuid4()))
+    api_url: str = field(default_factory=_default_api)
+    default_callback_url: str | None = None
+    default_callback_secret: str | None = None
+
+    _client: httpx.AsyncClient | None = None
+    _current_trace: str | None = None
+
+    async def __aenter__(self) -> "WardenAgent":
+        self._client = httpx.AsyncClient(base_url=self.api_url, timeout=30.0)
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        if self._client:
+            await self._client.aclose()
+        self._client = None
+
+    def _ensure(self) -> httpx.AsyncClient:
+        if self._client is None:
+            raise RuntimeError("Use WardenAgent inside `async with` block")
+        return self._client
+
+    @asynccontextmanager
+    async def trace(self, *, parent: str | None = None) -> AsyncIterator[str]:
+        """Group related actions under a single trace_id."""
+        previous = self._current_trace
+        trace_id = str(uuid4())
+        self._current_trace = trace_id
+        try:
+            yield trace_id
+        finally:
+            self._current_trace = previous
+
+    async def request(
+        self,
+        action_type: str,
+        *,
+        payload: dict[str, Any] | None = None,
+        reasoning: str | None = None,
+        idempotency_key: str | None = None,
+        callback_url: str | None = None,
+        callback_secret: str | None = None,
+        data_sensitivity: str | None = None,
+        parent_trace_id: str | None = None,
+    ) -> Allowed | Pending:
+        """Request a single action. Raises on BLOCK/DENY, returns object otherwise."""
+        client = self._ensure()
+        body = {
+            "agent_id": str(self.agent_id),
+            "session_id": self.session_id,
+            "type": action_type,
+            "payload": payload or {},
+            "reasoning": reasoning,
+            "idempotency_key": idempotency_key,
+            "trace_id": self._current_trace,
+            "parent_trace_id": parent_trace_id,
+            "data_sensitivity": data_sensitivity,
+            "callback_url": callback_url or self.default_callback_url,
+            "callback_secret": callback_secret or self.default_callback_secret,
+        }
+        headers = {}
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
+
+        resp = await client.post("/v1/actions/request", json=body, headers=headers)
+        if resp.status_code == 429:
+            data = resp.json().get("detail", {})
+            raise WardenRateLimited(float(data.get("retry_after", 1.0)), data)
+        resp.raise_for_status()
+        data = resp.json()
+
+        decision = data["decision"]
+        action_id = UUID(data["action_id"])
+        trace_id = data.get("trace_id") or self._current_trace or ""
+        risk_score = float(data.get("risk_score") or 0.0)
+        risk_tier = data.get("risk_tier") or "low"
+
+        if decision == "block":
+            raise WardenBlocked(data.get("message") or "Blocked by policy")
+        if decision == "require_approval":
+            return Pending(
+                action_id=action_id,
+                approval_id=UUID(data["approval_id"]),
+                risk_score=risk_score,
+                risk_tier=risk_tier,
+                trace_id=trace_id,
+                message=data.get("message", ""),
+            )
+        return Allowed(
+            action_id=action_id,
+            risk_score=risk_score,
+            risk_tier=risk_tier,
+            trace_id=trace_id,
+            idempotent_replay=bool(data.get("idempotent_replay")),
+        )
+
+    async def wait_for(
+        self,
+        approval_id: UUID,
+        *,
+        timeout: float = 900.0,
+        poll_interval: float = 2.0,
+    ) -> dict:
+        client = self._ensure()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            resp = await client.get(f"/v1/approvals/{approval_id}")
+            resp.raise_for_status()
+            data = resp.json()
+            status = data["status"]
+            if status in {"approved", "edited"}:
+                return data
+            if status == "denied":
+                raise WardenDenied(f"Approval {approval_id} denied")
+            if status == "expired":
+                raise WardenExpired(f"Approval {approval_id} expired")
+            await asyncio.sleep(poll_interval)
+        raise WardenError(f"Approval {approval_id} undecided within {timeout}s")
+
+    async def guarded(
+        self,
+        action_type: str,
+        *,
+        payload: dict[str, Any] | None = None,
+        wait: bool = False,
+        **kwargs: Any,
+    ) -> Allowed:
+        """Convenience: request → (optionally) wait → return Allowed."""
+        result = await self.request(action_type, payload=payload, **kwargs)
+        if isinstance(result, Allowed):
+            return result
+        if not wait:
+            raise WardenError(f"Approval pending ({result.approval_id}); use wait=True or poll")
+        await self.wait_for(result.approval_id)
+        return Allowed(
+            action_id=result.action_id,
+            risk_score=result.risk_score,
+            risk_tier=result.risk_tier,
+            trace_id=result.trace_id,
+        )
+
+    async def report(
+        self,
+        action_id: UUID,
+        *,
+        success: bool = True,
+        result: dict | None = None,
+        error: str | None = None,
+        latency_ms: int | None = None,
+    ) -> None:
+        client = self._ensure()
+        resp = await client.post(
+            f"/v1/actions/{action_id}/outcome",
+            json={
+                "success": success,
+                "result": result or {},
+                "error": error,
+                "latency_ms": latency_ms,
+            },
+        )
+        resp.raise_for_status()
+
+    async def batch_evaluate(self, actions: list[dict[str, Any]]) -> dict:
+        client = self._ensure()
+        formatted = [
+            {
+                "agent_id": str(self.agent_id),
+                "type": a["type"],
+                "payload": a.get("payload", {}),
+                "reasoning": a.get("reasoning"),
+            }
+            for a in actions
+        ]
+        resp = await client.post(
+            "/v1/actions/batch-evaluate",
+            json={"actions": formatted, "halt_on_block": True},
+        )
+        resp.raise_for_status()
+        return resp.json()
