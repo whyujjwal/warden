@@ -5,6 +5,7 @@ import Link from "next/link";
 import { warden } from "@/lib/api";
 import type { ActionResponse } from "@/lib/types";
 import { PageHeader } from "@/components/PageHeader";
+import { RiskBar } from "@/components/RiskBar";
 import { statusBadge } from "@/lib/utils";
 
 const PRESETS = [
@@ -100,19 +101,40 @@ export default function SimulatePage() {
 
           {result && (
             <div className="mt-4 space-y-4">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <span className={statusBadge(result.decision)}>{result.decision}</span>
+                {result.risk_tier && (
+                  <span className="font-mono text-[10px] uppercase tracking-widest text-warden-muted">
+                    risk: {result.risk_tier}
+                  </span>
+                )}
+                <RiskBar score={result.risk_score} />
               </div>
               <p className="text-sm text-warden-muted">{result.message}</p>
+              {result.idempotent_replay && (
+                <p className="text-xs text-warden-info">↺ Idempotent replay — original decision returned</p>
+              )}
+              {typeof result.rate_limit_remaining === "number" && (
+                <p className="font-mono text-xs text-warden-muted">
+                  Rate limit remaining: {result.rate_limit_remaining}
+                </p>
+              )}
               <pre className="overflow-x-auto rounded border border-warden-border bg-warden-bg p-3 font-mono text-xs">
                 {JSON.stringify(result, null, 2)}
               </pre>
 
-              {result.decision === "require_approval" && result.approval_id && (
-                <Link href="/inbox" className="btn-primary inline-flex">
-                  Go to Inbox →
-                </Link>
-              )}
+              <div className="flex gap-2">
+                {result.decision === "require_approval" && result.approval_id && (
+                  <Link href="/inbox" className="btn-primary inline-flex">
+                    Go to Inbox →
+                  </Link>
+                )}
+                {result.trace_id && (
+                  <Link href={`/traces/${result.trace_id}`} className="btn-ghost inline-flex">
+                    View Trace
+                  </Link>
+                )}
+              </div>
             </div>
           )}
         </section>

@@ -2,8 +2,9 @@ import pytest
 from datetime import UTC, datetime, timedelta
 
 from warden.approvals.timeout import expires_at, parse_timeout
+from warden.approvals.webhooks import sign
 from warden.ledger.chain import GENESIS_HASH, compute_event_hash, verify_chain
-from warden.policy.engine import Decision, PolicyEngine
+from warden.policy.engine import Decision, PolicyEngine, PolicyRule, score_risk
 
 
 class TestTimeout:
@@ -76,3 +77,46 @@ class TestPolicyEngine:
         result = engine.evaluate({"action": "payment.send", "amount": 200})
         assert result.timeout == "15m"
         assert result.on_timeout == "deny"
+
+
+class TestRiskScoring:
+    def test_high_amount_increases_risk(self):
+        engine = PolicyEngine()
+        small = engine.evaluate({"action": "payment.send", "amount": 200})
+        large = engine.evaluate({"action": "payment.send", "amount": 50000})
+        assert large.risk_score > small.risk_score
+        assert 0.0 <= large.risk_score <= 1.0
+
+    def test_block_decision_high_risk(self):
+        engine = PolicyEngine()
+        result = engine.evaluate({"action": "db.delete", "table": "users"})
+        assert result.risk_score >= 0.9
+
+    def test_log_only_low_risk(self):
+        engine = PolicyEngine()
+        result = engine.evaluate({"action": "email.send"})
+        assert result.risk_score <= 0.3
+
+    def test_pii_bump(self):
+        rule = PolicyRule(match={"action": "data.*"}, decision=Decision.LOG_ONLY)
+        baseline = score_risk(rule, {"action": "data.read"})
+        with_pii = score_risk(rule, {"action": "data.read", "data_sensitivity": "pii"})
+        assert with_pii > baseline
+
+
+class TestWebhookSignature:
+    def test_signature_deterministic(self):
+        sig1 = sign("secret", "2026-01-01T00:00:00Z", b'{"x":1}')
+        sig2 = sign("secret", "2026-01-01T00:00:00Z", b'{"x":1}')
+        assert sig1 == sig2
+        assert sig1.startswith("sha256=")
+
+    def test_signature_changes_with_body(self):
+        sig1 = sign("secret", "2026-01-01T00:00:00Z", b'{"x":1}')
+        sig2 = sign("secret", "2026-01-01T00:00:00Z", b'{"x":2}')
+        assert sig1 != sig2
+
+    def test_signature_changes_with_secret(self):
+        sig1 = sign("a", "t", b"body")
+        sig2 = sign("b", "t", b"body")
+        assert sig1 != sig2

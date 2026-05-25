@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ApprovalSummary } from "@/lib/types";
 import { warden } from "@/lib/api";
-import { formatDate, statusBadge } from "@/lib/utils";
+import { formatDate, riskTier, statusBadge } from "@/lib/utils";
+import { RiskBar } from "./RiskBar";
 
 export function ApprovalCard({ approval }: { approval: ApprovalSummary }) {
   const router = useRouter();
@@ -26,22 +28,52 @@ export function ApprovalCard({ approval }: { approval: ApprovalSummary }) {
 
   const payload = approval.action_payload || {};
   const isPending = approval.status === "pending";
+  const tier = riskTier(approval.risk_score);
+  const borderAccent =
+    tier === "critical"
+      ? "border-red-900/60 shadow-danger"
+      : tier === "high"
+        ? "border-orange-900/40"
+        : tier === "medium"
+          ? "border-amber-900/40"
+          : "border-warden-border";
 
   return (
-    <div className="panel overflow-hidden animate-slide-up opacity-0" style={{ animationFillMode: "forwards" }}>
+    <div
+      className={`panel overflow-hidden animate-slide-up opacity-0 ${borderAccent}`}
+      style={{ animationFillMode: "forwards" }}
+    >
       <div className="flex items-start justify-between border-b border-warden-border px-5 py-4">
-        <div>
-          <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
             <span className={statusBadge(approval.status)}>{approval.status}</span>
             <code className="font-mono text-sm text-warden-accent">{approval.action_type}</code>
+            <span className="font-mono text-[10px] uppercase tracking-widest text-warden-muted">
+              risk: {tier}
+            </span>
           </div>
           <p className="mt-1 font-mono text-xs text-warden-muted">
             {approval.id.slice(0, 8)}… · role:{approval.assignee_role || "any"}
+            {approval.callback_url && (
+              <>
+                {" "}
+                · callback:
+                <span className="ml-1 text-warden-info">
+                  {approval.callback_status || "pending"}
+                </span>
+              </>
+            )}
           </p>
+          {approval.reasoning && (
+            <p className="mt-2 text-sm italic text-warden-muted">
+              “{approval.reasoning}”
+            </p>
+          )}
         </div>
-        <div className="text-right text-xs text-warden-muted">
+        <div className="ml-4 flex flex-col items-end gap-2 text-right text-xs text-warden-muted">
+          <RiskBar score={approval.risk_score} />
           <p>Expires {formatDate(approval.expires_at)}</p>
-          <p className="mt-0.5">Created {formatDate(approval.created_at)}</p>
+          <p className="opacity-70">Created {formatDate(approval.created_at)}</p>
         </div>
       </div>
 
@@ -49,6 +81,14 @@ export function ApprovalCard({ approval }: { approval: ApprovalSummary }) {
         <pre className="overflow-x-auto rounded border border-warden-border bg-warden-bg p-3 font-mono text-xs leading-relaxed text-warden-text">
           {JSON.stringify(payload, null, 2)}
         </pre>
+        <p className="mt-2 text-[10px]">
+          <Link
+            href={`/audit?action_id=${approval.action_id}`}
+            className="font-mono text-warden-muted hover:text-warden-accent"
+          >
+            View audit chain →
+          </Link>
+        </p>
       </div>
 
       {isPending && (

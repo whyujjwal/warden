@@ -48,23 +48,57 @@ export default async function DashboardPage() {
       )}
 
       {stats && (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
-            label="Pending Approvals"
-            value={stats.pending_approvals}
-            variant={stats.pending_approvals > 0 ? "warning" : "default"}
-            delay={0}
-          />
-          <StatCard label="Registered Agents" value={stats.total_agents} delay={80} />
-          <StatCard label="Total Actions" value={stats.total_actions} delay={160} />
-          <StatCard
-            label="Audit Chain"
-            value={stats.chain_valid ? "VALID" : "BROKEN"}
-            sub={`${stats.audit_events} events`}
-            variant={stats.chain_valid ? "success" : "danger"}
-            delay={240}
-          />
-        </div>
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Pending Approvals"
+              value={stats.pending_approvals}
+              variant={stats.pending_approvals > 0 ? "warning" : "default"}
+              delay={0}
+            />
+            <StatCard label="Registered Agents" value={stats.total_agents} delay={80} />
+            <StatCard label="Total Actions" value={stats.total_actions} delay={160} />
+            <StatCard
+              label="Audit Chain"
+              value={stats.chain_valid ? "VALID" : "BROKEN"}
+              sub={`${stats.audit_events} events`}
+              variant={stats.chain_valid ? "success" : "danger"}
+              delay={240}
+            />
+          </div>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Avg Risk Score"
+              value={stats.avg_risk_score.toFixed(3)}
+              variant={
+                stats.avg_risk_score >= 0.6
+                  ? "danger"
+                  : stats.avg_risk_score >= 0.3
+                    ? "warning"
+                    : "success"
+              }
+              delay={320}
+            />
+            <StatCard
+              label="Rate-Limited Agents"
+              value={stats.rate_limited_agents}
+              variant={stats.rate_limited_agents > 0 ? "warning" : "default"}
+              delay={400}
+            />
+            <StatCard
+              label="Quarantined"
+              value={stats.quarantined_count}
+              variant={stats.quarantined_count > 0 ? "danger" : "default"}
+              delay={480}
+            />
+            <StatCard
+              label="Global Halt"
+              value={stats.global_halt ? "ACTIVE" : "OFF"}
+              variant={stats.global_halt ? "danger" : "success"}
+              delay={560}
+            />
+          </div>
+        </>
       )}
 
       {stats?.kill_switch_active && (

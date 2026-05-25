@@ -47,13 +47,29 @@ make demo
 
 | Page | Path | Purpose |
 |------|------|---------|
-| Control Tower | `/` | Stats, pending approvals, recent audit |
-| Inbox | `/inbox` | Approve/deny gated actions |
-| Fleet | `/agents` | Registered agent identities |
-| Policies | `/policies` | View/edit rules, dry-run evaluator |
+| Control Tower | `/` | Stats, pending approvals, recent audit, **live SSE updates** |
+| Inbox | `/inbox` | Approve/deny gated actions (with risk bars + reasoning) |
+| Fleet | `/agents` | Registered agents + rate-limit meters |
+| Agent detail | `/agents/[id]` | Action history, rate limit, recent traces |
+| Traces | `/traces` | Multi-step agent runs grouped by `trace_id` |
+| Trace detail | `/traces/[id]` | Timeline of all actions in one agent run |
+| Policies | `/policies` | View/edit rules, dry-run evaluator (with risk score) |
 | Audit | `/audit` | Hash-chained ledger explorer |
 | Kill Switch | `/killswitch` | Global halt + agent quarantine |
-| Simulate | `/simulate` | Trigger test actions |
+| Simulate | `/simulate` | Trigger test actions (with idempotency + trace links) |
+
+## Agent runtime features
+
+| Feature | Endpoint / mechanism |
+|---------|----------------------|
+| **Idempotency** | `Idempotency-Key` header or `idempotency_key` field — safe retries |
+| **Trace context** | `trace_id` / `parent_trace_id` / `session_id` / `reasoning` on every action |
+| **Risk scoring** | `risk_score` 0.0–1.0 from rule tier + amount + sensitivity signals |
+| **Batch evaluation** | `POST /v1/actions/batch-evaluate` — plan-level review before execution |
+| **Rate limits** | Per-agent sliding window in Redis; `429` with `Retry-After` on overflow |
+| **Webhook callbacks** | `callback_url` + HMAC `X-Warden-Signature` — harnesses pause, get notified |
+| **SSE stream** | `GET /v1/approvals/stream/events` — live updates for dashboards & adapters |
+| **Kill switch** | Global + per-agent; persisted in Redis; logged to ledger |
 
 ## API highlights
 
@@ -97,6 +113,38 @@ Tools: `request_action`, `check_approval`, `report_outcome`, `get_policy`, `eval
 
 ## Python SDK
 
+### Session-scoped agent client (recommended for harnesses)
+
+```python
+from warden_sdk import WardenAgent, WardenBlocked, WardenDenied
+
+async with WardenAgent("billing-bot") as agent:
+    async with agent.trace():
+        result = await agent.guarded(
+            "payment.send",
+            payload={"amount": 5000, "to": "vendor"},
+            reasoning="Pay invoice INV-42",
+            idempotency_key="inv-42",
+            wait=True,   # block until human approves
+        )
+        await execute_payment(...)
+        await agent.report(result.action_id, success=True, latency_ms=120)
+```
+
+Or register a callback and let the harness park:
+
+```python
+result = await agent.request(
+    "payment.send",
+    payload={"amount": 5000},
+    callback_url="https://harness.example.com/warden/callback",
+    callback_secret=os.environ["WARDEN_HMAC_SECRET"],
+)
+# result is Pending — store approval_id, exit the loop tick, resume on callback
+```
+
+### Decorator (simple case)
+
 ```python
 from warden_sdk import guard
 
@@ -104,6 +152,36 @@ from warden_sdk import guard
 async def send_payment(to: str, amount: float):
     ...
 ```
+
+## Harness integrations
+
+### MCP gateway (any MCP-compatible harness)
+
+```bash
+docker compose --profile gateway up -d
+```
+
+Tools exposed: `request_action`, `check_approval`, `report_outcome`, `batch_evaluate`, `get_policy`, `evaluate_policy`, `get_rate_limit`.
+
+### OpenAI-compatible proxy (Hermes, custom harnesses)
+
+```bash
+docker compose --profile proxy up -d
+```
+
+Point the agent's OpenAI `base_url` at `http://localhost:9000`. Tool calls in chat completion responses are gated through Warden inline — blocked/pending calls become synthetic `warden.block` / `warden.require_approval` tool calls so the executor never runs them.
+
+### Webhook callbacks
+
+Decisions POST to `callback_url` with these headers:
+
+```
+X-Warden-Event: approval.decided
+X-Warden-Timestamp: 2026-01-01T12:34:56Z
+X-Warden-Signature: sha256=<hex>
+```
+
+Verify with `HMAC-SHA256(secret, timestamp + "." + body)`. Failed callbacks are retried with exponential backoff (up to 5 attempts) by the background worker.
 
 ## Repo structure
 

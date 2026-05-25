@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { LivePulse } from "./LivePulse";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/", label: "Overview", icon: "◈" },
   { href: "/inbox", label: "Inbox", icon: "◎" },
   { href: "/agents", label: "Fleet", icon: "⬡" },
+  { href: "/traces", label: "Traces", icon: "↔" },
   { href: "/policies", label: "Policies", icon: "⬢" },
   { href: "/audit", label: "Audit", icon: "⛓" },
   { href: "/killswitch", label: "Kill Switch", icon: "⊘" },
@@ -53,7 +55,8 @@ export function Sidebar() {
       </nav>
 
       <div className="border-t border-warden-border p-4">
-        <p className="font-mono text-[10px] leading-relaxed text-warden-muted">
+        <LivePulse />
+        <p className="mt-3 font-mono text-[10px] leading-relaxed text-warden-muted">
           Oversight &amp; accountability
           <br />
           for AI agent fleets

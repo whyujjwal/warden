@@ -74,6 +74,20 @@ services:
     profiles:
       - gateway
 
+  proxy:
+    build:
+      context: ./apps/proxy
+      dockerfile: Dockerfile
+    ports:
+      - "${PROXY_PORT:-9000}:9000"
+    environment:
+      WARDEN_CORE_URL: http://core:8000
+      WARDEN_UPSTREAM_URL: ${WARDEN_UPSTREAM_URL:-https://api.openai.com}
+    depends_on:
+      - core
+    profiles:
+      - proxy
+
 volumes:
   postgres_data:
   redis_data:

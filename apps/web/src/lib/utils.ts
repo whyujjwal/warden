@@ -34,6 +34,14 @@ export function decisionColor(decision: string) {
   }
 }
 
+export function riskTier(score: number | null | undefined): "low" | "medium" | "high" | "critical" {
+  if (score == null) return "low";
+  if (score >= 0.85) return "critical";
+  if (score >= 0.6) return "high";
+  if (score >= 0.3) return "medium";
+  return "low";
+}
+
 export function statusBadge(status: string) {
   const base = "inline-flex items-center rounded px-2 py-0.5 text-xs font-mono uppercase tracking-wider";
   switch (status) {

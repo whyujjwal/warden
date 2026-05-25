@@ -84,12 +84,22 @@ class Agent(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     owner_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     environment: Mapped[AgentEnvironment] = mapped_column(
-        Enum(AgentEnvironment, name="agent_environment"), default=AgentEnvironment.STAGING
+        Enum(
+            AgentEnvironment,
+            name="agent_environment",
+            values_callable=lambda x: [e.value for e in x],
+        ),
+        default=AgentEnvironment.STAGING,
     )
     scopes: Mapped[list] = mapped_column(JSONB, default=list)
     identity_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
     status: Mapped[AgentStatus] = mapped_column(
-        Enum(AgentStatus, name="agent_status"), default=AgentStatus.ACTIVE
+        Enum(
+            AgentStatus,
+            name="agent_status",
+            values_callable=lambda x: [e.value for e in x],
+        ),
+        default=AgentStatus.ACTIVE,
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -146,7 +156,12 @@ class ApprovalRequest(Base):
         UUID(as_uuid=True), ForeignKey("actions.id"), nullable=False
     )
     status: Mapped[ApprovalStatus] = mapped_column(
-        Enum(ApprovalStatus, name="approval_status"), default=ApprovalStatus.PENDING
+        Enum(
+            ApprovalStatus,
+            name="approval_status",
+            values_callable=lambda x: [e.value for e in x],
+        ),
+        default=ApprovalStatus.PENDING,
     )
     assignee_role: Mapped[str | None] = mapped_column(String(64))
     channel: Mapped[str | None] = mapped_column(String(64))
