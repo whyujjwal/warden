@@ -199,3 +199,124 @@ class AuditEvent(Base):
         Index("ix_audit_events_event_type", "event_type"),
         Index("ix_audit_events_created_at", "created_at"),
     )
+
+
+class AgentSession(Base):
+    """First-class agent session — spans multiple traces (TrustAgent short-term scope)."""
+
+    __tablename__ = "agent_sessions"
+
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agents.id"), nullable=False, index=True
+    )
+    harness: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32), default="active")
+    memory_risk_score: Mapped[float | None] = mapped_column(Float)
+    turn_count: Mapped[int] = mapped_column(default=0)
+    session_metadata: Mapped[dict] = mapped_column(JSONB, default=dict)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MemoryContextRef(Base):
+    """Working memory ref — hash + labels only, never raw transcript (privacy)."""
+
+    __tablename__ = "memory_context_refs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agents.id"), nullable=False, index=True
+    )
+    session_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    trace_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    token_estimate: Mapped[int | None] = mapped_column()
+    turn_index: Mapped[int | None] = mapped_column()
+    pii_labels: Mapped[list] = mapped_column(JSONB, default=list)
+    sensitivity: Mapped[str | None] = mapped_column(String(32))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (Index("ix_memory_context_session_turn", "session_id", "turn_index"),)
+
+
+class MemoryAssertion(Base):
+    """Semantic memory — governed facts with trust scoring."""
+
+    __tablename__ = "memory_assertions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agents.id"), nullable=False, index=True
+    )
+    domain: Mapped[str | None] = mapped_column(String(64))
+    claim: Mapped[str] = mapped_column(Text, nullable=False)
+    claim_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    confidence: Mapped[float] = mapped_column(Float, default=0.5)
+    trust_score: Mapped[float] = mapped_column(Float, default=0.5)
+    decay_class: Mapped[str] = mapped_column(String(16), default="normal")
+    provenance: Mapped[dict] = mapped_column(JSONB, default=dict)
+    verification: Mapped[str] = mapped_column(String(32), default="unverified")
+    verified_by: Mapped[list] = mapped_column(JSONB, default=list)
+    superseded_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("memory_assertions.id")
+    )
+    policy_decision: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ActionMemoryRef(Base):
+    """Links memory influences to gated actions (provenance)."""
+
+    __tablename__ = "action_memory_refs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    action_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("actions.id"), nullable=False, index=True
+    )
+    ref_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    ref_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    external_uri: Mapped[str | None] = mapped_column(String(512))
+    retrieval_score: Mapped[float | None] = mapped_column(Float)
+    trust_score_at_use: Mapped[float | None] = mapped_column(Float)
+
+
+class MemoryWriteRequest(Base):
+    """Governed write proposal for long-term memory."""
+
+    __tablename__ = "memory_write_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agents.id"), nullable=False, index=True
+    )
+    write_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    context_ref_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("memory_context_refs.id")
+    )
+    decision: Mapped[str | None] = mapped_column(String(32))
+    risk_score: Mapped[float | None] = mapped_column(Float)
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    assertion_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("memory_assertions.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EvaluationRun(Base):
+    """TrustAgent benchmark run results for research reproducibility."""
+
+    __tablename__ = "evaluation_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    harness: Mapped[str] = mapped_column(String(64), default="trustagent")
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    passed: Mapped[bool] = mapped_column(Boolean, default=False)
+    metrics: Mapped[dict] = mapped_column(JSONB, default=dict)
+    scenario_results: Mapped[list] = mapped_column(JSONB, default=list)
+    step_results: Mapped[list] = mapped_column(JSONB, default=list)
+    duration_ms: Mapped[int | None] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

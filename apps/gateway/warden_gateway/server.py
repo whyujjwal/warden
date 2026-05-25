@@ -128,6 +128,91 @@ async def get_rate_limit(agent_id: str | None = None) -> str:
     return json.dumps(await _get(f"/v1/agents/{aid}/ratelimit"), indent=2)
 
 
+@mcp.tool()
+async def register_memory_context(
+    content: str | None = None,
+    content_hash: str | None = None,
+    turn_index: int | None = None,
+    pii_labels: list[str] | None = None,
+    sensitivity: str | None = None,
+    agent_id: str | None = None,
+    session_id: str | None = None,
+    trace_id: str | None = None,
+    token_estimate: int | None = None,
+) -> str:
+    """Register a working-memory snapshot (hash + labels) for the current session."""
+    data = await _post(
+        "/v1/memory/context/register",
+        {
+            "agent_id": agent_id or DEFAULT_AGENT_ID,
+            "session_id": session_id or DEFAULT_SESSION_ID,
+            "content": content,
+            "content_hash": content_hash,
+            "turn_index": turn_index,
+            "pii_labels": pii_labels or [],
+            "sensitivity": sensitivity,
+            "trace_id": trace_id,
+            "token_estimate": token_estimate,
+        },
+    )
+    return json.dumps(data, indent=2)
+
+
+@mcp.tool()
+async def check_memory_retrieval(
+    query: str,
+    candidates: list[dict[str, Any]] | None = None,
+    agent_id: str | None = None,
+) -> str:
+    """Pre-check retrieval candidates before using them in an action."""
+    data = await _post(
+        "/v1/memory/retrieve/evaluate",
+        {
+            "agent_id": agent_id or DEFAULT_AGENT_ID,
+            "query": query,
+            "candidates": candidates or [],
+        },
+    )
+    return json.dumps(data, indent=2)
+
+
+@mcp.tool()
+async def propose_memory_write(
+    claim: str,
+    domain: str | None = None,
+    confidence: float = 0.5,
+    write_type: str = "assertion",
+    agent_id: str | None = None,
+    session_id: str | None = None,
+    context_ref_id: str | None = None,
+    verification: str = "unverified",
+    pii_labels: list[str] | None = None,
+) -> str:
+    """Request a governed long-term memory write (assertion) through policy."""
+    payload: dict[str, Any] = {
+        "claim": claim,
+        "domain": domain,
+        "confidence": confidence,
+        "verification": verification,
+        "pii_labels": pii_labels or [],
+    }
+    body: dict[str, Any] = {
+        "agent_id": agent_id or DEFAULT_AGENT_ID,
+        "write_type": write_type,
+        "payload": payload,
+    }
+    if session_id is not None:
+        body["session_id"] = session_id
+    elif write_type == "assertion":
+        body["session_id"] = DEFAULT_SESSION_ID
+    if context_ref_id is not None:
+        body["context_ref_id"] = context_ref_id
+
+    data = await _post("/v1/memory/writes/request", body)
+    return json.dumps(data, indent=2)
+
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Warden MCP gateway")
     parser.add_argument(

@@ -1,4 +1,4 @@
-.PHONY: up down logs migrate shell test lint web-dev web-build
+.PHONY: up down logs migrate shell test lint web-dev web-build demo demo-memory benchmark-trustagent
 
 up:
 	docker compose up -d --build
@@ -29,3 +29,9 @@ web-build:
 
 demo:
 	python scripts/demo_payment_flow.py
+
+demo-memory:
+	WARDEN_API_URL=$${WARDEN_API_URL:-http://localhost:8001} python scripts/demo_memory_governance.py
+
+benchmark-trustagent:
+	WARDEN_API_URL=$${WARDEN_API_URL:-http://localhost:8001} python scripts/run_trustagent_benchmark.py

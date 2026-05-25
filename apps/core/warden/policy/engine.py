@@ -38,6 +38,40 @@ class PolicyEvaluation:
 
 DEFAULT_POLICY: list[PolicyRule] = [
     PolicyRule(
+        match={"action": "memory.*"},
+        when={"pii_labels_contains": "ssn"},
+        decision=Decision.BLOCK,
+        risk_tier="high",
+    ),
+    PolicyRule(
+        match={"action": "memory.assertion"},
+        when={"verification": "unverified"},
+        decision=Decision.REQUIRE_APPROVAL,
+        approvers=["role:security"],
+        timeout="30m",
+        risk_tier="high",
+    ),
+    PolicyRule(
+        match={"action": "memory.write"},
+        when={"verification": "unverified"},
+        decision=Decision.REQUIRE_APPROVAL,
+        approvers=["role:security"],
+        timeout="30m",
+        risk_tier="high",
+    ),
+    PolicyRule(
+        match={"action": "memory.retrieve"},
+        when={"trust_score_lt": 0.4},
+        decision=Decision.REQUIRE_APPROVAL,
+        approvers=["role:security"],
+        risk_tier="high",
+    ),
+    PolicyRule(
+        match={"action": "memory.*"},
+        decision=Decision.LOG_ONLY,
+        risk_tier="medium",
+    ),
+    PolicyRule(
         match={"action": "payment.*"},
         when={"amount_gt": 100},
         decision=Decision.REQUIRE_APPROVAL,
@@ -73,6 +107,15 @@ def _check_when(when: dict[str, Any], attributes: dict[str, Any]) -> bool:
             field_name = key[:-3]
             actual = attributes.get(field_name)
             if actual is None or not (float(actual) > float(expected)):
+                return False
+        elif key.endswith("_lt"):
+            field_name = key[:-3]
+            actual = attributes.get(field_name)
+            if actual is None or not (float(actual) < float(expected)):
+                return False
+        elif key == "pii_labels_contains":
+            labels = attributes.get("pii_labels") or []
+            if expected not in labels:
                 return False
         elif attributes.get(key) != expected:
             return False
@@ -142,5 +185,16 @@ def score_risk(rule: PolicyRule, attributes: dict[str, Any]) -> float:
         score += 0.15
     if str(attributes.get("action", "")).startswith("db."):
         score += 0.05
+
+    pii_labels = attributes.get("pii_labels") or []
+    if pii_labels:
+        score += min(0.25, len(pii_labels) * 0.08)
+
+    trust = attributes.get("trust_score")
+    if isinstance(trust, (int, float)) and trust < 0.5:
+        score += 0.2 * (1.0 - float(trust))
+
+    if str(attributes.get("action", "")).startswith("memory."):
+        score = max(score, 0.35)
 
     return round(min(1.0, max(0.0, score)), 3)

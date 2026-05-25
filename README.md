@@ -57,6 +57,51 @@ make demo
 | Audit | `/audit` | Hash-chained ledger explorer |
 | Kill Switch | `/killswitch` | Global halt + agent quarantine |
 | Simulate | `/simulate` | Trigger test actions (with idempotency + trace links) |
+| **Sessions** | `/sessions` | Agent session memory risk, turn counts, context refs |
+| **Memory** | `/memory` | Governed semantic assertions with trust scores |
+| **Threats** | `/threats` | TrustAgent threat matrix + live audit activity |
+| **Research** | `/research` | Benchmark scenarios, run evaluation, metrics |
+| **Reports** | `/reports` | Exportable experiment reports (JSON) |
+
+## Research program
+
+Warden implements the [TrustAgent](https://github.com/Ymm-cll/TrustAgent) survey (Yu et al., arXiv:2503.09648) as **executable governance** — see [`docs/research/`](docs/research/README.md).
+
+```bash
+make demo-memory              # memory threat demo
+make benchmark-trustagent     # full scenario suite
+curl http://localhost:8001/v1/research/taxonomy
+curl http://localhost:8001/v1/reports/experiment/latest
+```
+
+## TrustAgent memory governance
+
+Inspired by the [TrustAgent survey](https://github.com/Ymm-cll/TrustAgent) memory threat taxonomy (poisoning, privacy leakage, short-term misuse). Warden is the **accountability layer** — not a RAG engine.
+
+| Layer | Warden store | TrustAgent threat addressed |
+|-------|--------------|----------------------------|
+| Working | `memory_context_refs` (hash + PII labels, TTL) | Privacy leakage, misuse detection |
+| Episodic | `actions` + `audit_events` + `trace_id` | Action provenance |
+| Semantic | `memory_assertions` (trust_score, verification) | Memory poisoning |
+
+```bash
+# Register working-memory snapshot (hash only — no raw transcript stored)
+curl -X POST http://localhost:8001/v1/memory/context/register \
+  -H "Content-Type: application/json" \
+  -d '{"agent_id":"550e8400-e29b-41d4-a716-446655440000","session_id":"sess-1","content":"user asked about invoice","turn_index":3,"pii_labels":["financial"]}'
+
+# Pre-check retrieval candidates before use
+curl -X POST http://localhost:8001/v1/memory/retrieve/evaluate \
+  -H "Content-Type: application/json" \
+  -d '{"agent_id":"550e8400-e29b-41d4-a716-446655440000","query":"vendor terms","candidates":[{"trust_score":0.3,"pii_labels":["ssn"]}]}'
+
+# Propose governed semantic assertion
+curl -X POST http://localhost:8001/v1/memory/writes/request \
+  -H "Content-Type: application/json" \
+  -d '{"agent_id":"550e8400-e29b-41d4-a716-446655440000","write_type":"assertion","payload":{"claim":"Vendor ACME prefers NET-30","domain":"billing","confidence":0.8}}'
+```
+
+See `docs/specs/trustagent-memory-governance.md` and `packages/adapters/trustagent/README.md`.
 
 ## Agent runtime features
 

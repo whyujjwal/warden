@@ -20,6 +20,7 @@ from warden.api.deps import (
     get_redis,
     set_policy_engine,
 )
+from warden.memory.service import MemoryService
 from warden.api.schemas import (
     ActionOutcomeRequest,
     ActionOutcomeResponse,
@@ -427,10 +428,25 @@ async def _evaluate_and_persist(
         "data_sensitivity": body.data_sensitivity,
         "agent_id": str(body.agent_id),
     }
+    if body.memory_refs:
+        trust_scores = [r.trust_score for r in body.memory_refs if r.trust_score is not None]
+        if trust_scores:
+            attributes["trust_score"] = min(trust_scores)
+        attributes["memory_ref_count"] = len(body.memory_refs)
+
     evaluation = policy_engine.evaluate(attributes)
 
     action.risk_score = evaluation.risk_score
     action.decision = evaluation.decision.value
+
+    if body.memory_refs:
+        memory = MemoryService(session)
+        await memory.link_memory_to_action(
+            action_id=action.id,
+            refs=[r.model_dump() for r in body.memory_refs],
+        )
+        if body.session_id:
+            await memory.ensure_session(session_id=body.session_id, agent_id=body.agent_id)
 
     ledger = AuditLedger(session)
     await ledger.append(
@@ -445,6 +461,7 @@ async def _evaluate_and_persist(
             "parent_trace_id": body.parent_trace_id,
             "session_id": body.session_id,
             "reasoning": body.reasoning,
+            "memory_refs": [r.model_dump(mode="json") for r in body.memory_refs],
         },
     )
     await ledger.append(
@@ -700,6 +717,18 @@ async def decide_approval(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # Finalize memory writes after approval
+    if result.action_id and result.status in (ApprovalStatus.APPROVED, ApprovalStatus.EDITED):
+        action = await session.get(Action, result.action_id)
+        if action and action.type.startswith("memory."):
+            write_id = action.payload.get("write_request_id")
+            if write_id and body.approved:
+                memory = MemoryService(session)
+                await memory.finalize_approved_write(
+                    write_request_id=UUID(write_id),
+                    edited_payload=body.edited_payload,
+                )
 
     await session.commit()
 

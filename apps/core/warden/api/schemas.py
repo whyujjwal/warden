@@ -13,6 +13,9 @@ class HealthResponse(BaseModel):
     version: str
 
 
+from warden.api.memory_schemas import MemoryRefSchema
+
+
 class ActionRequest(BaseModel):
     agent_id: UUID
     type: str
@@ -27,6 +30,7 @@ class ActionRequest(BaseModel):
     idempotency_key: str | None = None
     callback_url: str | None = None
     callback_secret: str | None = None
+    memory_refs: list[MemoryRefSchema] = Field(default_factory=list)
 
 
 class ActionResponse(BaseModel):

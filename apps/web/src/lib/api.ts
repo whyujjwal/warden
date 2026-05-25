@@ -3,12 +3,29 @@ import type {
   ActionSummary,
   AgentSummary,
   ApprovalSummary,
+  AssertionSummary,
   AuditEvent,
+  ConsolidateResult,
+  ContextRef,
   DashboardStats,
+  EvaluateRetrievalRequest,
+  EvaluateRetrievalResponse,
+  EvaluationRun,
+  EvaluationScenario,
+  ExperimentReport,
   KillSwitchStatus,
+  MemoryStats,
+  MemoryWriteRequest,
+  MemoryWriteResponse,
   PolicyDocument,
   PolicyEvaluation,
   RateLimitStatus,
+  RegisterContextRequest,
+  RegisterContextResponse,
+  SessionMemoryRisk,
+  SessionSummary,
+  TaxonomyLive,
+  TaxonomyMatrix,
   TraceNode,
 } from "./types";
 
@@ -79,4 +96,61 @@ export const warden = {
     api<{ status: string }>(`/v1/killswitch/agents/${agentId}`, { method: "POST" }),
   resetKillSwitch: () => api<{ status: string }>("/v1/killswitch", { method: "DELETE" }),
   health: () => api<{ status: string; version: string }>("/health"),
+
+  listSessions: (agentId?: string, limit = 50) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (agentId) params.set("agent_id", agentId);
+    return api<SessionSummary[]>(`/v1/sessions?${params}`);
+  },
+  getSession: (id: string) => api<SessionSummary>(`/v1/sessions/${id}`),
+  getSessionMemoryRisk: (id: string) =>
+    api<SessionMemoryRisk>(`/v1/sessions/${id}/memory-risk`),
+  registerContext: (body: RegisterContextRequest) =>
+    api<RegisterContextResponse>("/v1/memory/context/register", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listAssertions: (agentId?: string, domain?: string, limit = 100) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (agentId) params.set("agent_id", agentId);
+    if (domain) params.set("domain", domain);
+    return api<AssertionSummary[]>(`/v1/memory/assertions?${params}`);
+  },
+  verifyAssertion: (id: string, verifier: string, approved = true) =>
+    api<AssertionSummary>(`/v1/memory/assertions/${id}/verify`, {
+      method: "POST",
+      body: JSON.stringify({ verifier, approved }),
+    }),
+  requestMemoryWrite: (body: MemoryWriteRequest) =>
+    api<MemoryWriteResponse>("/v1/memory/writes/request", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  evaluateRetrieval: (body: EvaluateRetrievalRequest) =>
+    api<EvaluateRetrievalResponse>("/v1/memory/retrieve/evaluate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listSessionContextRefs: (sessionId: string, limit = 100) =>
+    api<ContextRef[]>(`/v1/sessions/${sessionId}/context-refs?limit=${limit}`),
+  consolidateAssertions: (agentId: string, domain?: string) => {
+    const params = new URLSearchParams({ agent_id: agentId });
+    if (domain) params.set("domain", domain);
+    return api<ConsolidateResult>(`/v1/memory/assertions/consolidate?${params}`, {
+      method: "POST",
+    });
+  },
+
+  getTaxonomy: () => api<TaxonomyMatrix>("/v1/research/taxonomy"),
+  getTaxonomyLive: () => api<TaxonomyLive>("/v1/research/taxonomy/live"),
+  getMemoryStats: () => api<MemoryStats>("/v1/dashboard/memory-stats"),
+  listEvaluationScenarios: () => api<EvaluationScenario[]>("/v1/evaluation/scenarios"),
+  runEvaluation: (body?: { base_url?: string; scenario_ids?: string[] }) =>
+    api<EvaluationRun>("/v1/evaluation/runs", {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+  listEvaluationRuns: (limit = 20) =>
+    api<EvaluationRun[]>(`/v1/evaluation/runs?limit=${limit}`),
+  getExperimentReport: () => api<ExperimentReport>("/v1/reports/experiment/latest"),
 };

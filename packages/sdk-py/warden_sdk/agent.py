@@ -28,6 +28,16 @@ from uuid import UUID, uuid4
 
 import httpx
 
+from warden_sdk.memory import (
+    AssertionProposal,
+    ContextRegistration,
+    MemoryRef,
+    RetrievalEvaluation,
+    check_retrieval as _check_retrieval,
+    propose_assertion as _propose_assertion,
+    register_context as _register_context,
+)
+
 
 def _default_api() -> str:
     return os.environ.get("WARDEN_API_URL", "http://localhost:8001")
@@ -123,6 +133,7 @@ class WardenAgent:
         callback_secret: str | None = None,
         data_sensitivity: str | None = None,
         parent_trace_id: str | None = None,
+        memory_refs: list[MemoryRef] | None = None,
     ) -> Allowed | Pending:
         """Request a single action. Raises on BLOCK/DENY, returns object otherwise."""
         client = self._ensure()
@@ -139,6 +150,8 @@ class WardenAgent:
             "callback_url": callback_url or self.default_callback_url,
             "callback_secret": callback_secret or self.default_callback_secret,
         }
+        if memory_refs:
+            body["memory_refs"] = [r.to_dict() for r in memory_refs]
         headers = {}
         if idempotency_key:
             headers["Idempotency-Key"] = idempotency_key
@@ -240,6 +253,64 @@ class WardenAgent:
             },
         )
         resp.raise_for_status()
+
+    async def register_context(
+        self,
+        content: str,
+        *,
+        turn_index: int | None = None,
+        pii_labels: list[str] | None = None,
+        sensitivity: str | None = None,
+        token_estimate: int | None = None,
+    ) -> ContextRegistration:
+        """Register a working-memory snapshot for this session."""
+        return await _register_context(
+            agent_id=self.agent_id,
+            session_id=self.session_id,
+            content=content,
+            turn_index=turn_index,
+            pii_labels=pii_labels,
+            sensitivity=sensitivity,
+            trace_id=self._current_trace,
+            token_estimate=token_estimate,
+            client=self._ensure(),
+        )
+
+    async def check_retrieval(
+        self,
+        query: str,
+        candidates: list[dict[str, Any]] | None = None,
+    ) -> RetrievalEvaluation:
+        """Pre-check retrieval candidates before using them in an action."""
+        return await _check_retrieval(
+            agent_id=self.agent_id,
+            query=query,
+            candidates=candidates,
+            client=self._ensure(),
+        )
+
+    async def propose_assertion(
+        self,
+        claim: str,
+        *,
+        domain: str | None = None,
+        confidence: float = 0.5,
+        context_ref_id: UUID | None = None,
+        verification: str = "unverified",
+        pii_labels: list[str] | None = None,
+    ) -> AssertionProposal:
+        """Request a governed semantic-memory write through policy."""
+        return await _propose_assertion(
+            agent_id=self.agent_id,
+            claim=claim,
+            domain=domain,
+            confidence=confidence,
+            session_id=self.session_id,
+            context_ref_id=context_ref_id,
+            verification=verification,
+            pii_labels=pii_labels,
+            client=self._ensure(),
+        )
 
     async def batch_evaluate(self, actions: list[dict[str, Any]]) -> dict:
         client = self._ensure()
