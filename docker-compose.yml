@@ -1,0 +1,79 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-warden}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-warden}
+      POSTGRES_DB: ${POSTGRES_DB:-warden}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-warden}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  core:
+    build:
+      context: ./apps/core
+      dockerfile: Dockerfile
+    ports:
+      - "${CORE_PORT:-8001}:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-warden}:${POSTGRES_PASSWORD:-warden}@postgres:5432/${POSTGRES_DB:-warden}
+      REDIS_URL: redis://redis:6379/0
+      WARDEN_ENV: ${WARDEN_ENV:-development}
+      WARDEN_SECRET_KEY: ${WARDEN_SECRET_KEY:-dev-secret}
+      WARDEN_CORS_ORIGINS: ${WARDEN_CORS_ORIGINS:-http://localhost:3001}
+      WARDEN_SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      WARDEN_API_PUBLIC_URL: ${WARDEN_API_PUBLIC_URL:-http://localhost:8001}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn warden.main:app --host 0.0.0.0 --port 8000 --reload"
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8001}
+    ports:
+      - "${WEB_PORT:-3001}:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8001}
+    depends_on:
+      - core
+
+  gateway:
+    build:
+      context: ./apps/gateway
+      dockerfile: Dockerfile
+    environment:
+      WARDEN_CORE_URL: http://core:8000
+    depends_on:
+      - core
+    profiles:
+      - gateway
+
+volumes:
+  postgres_data:
+  redis_data:

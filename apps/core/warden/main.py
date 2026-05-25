@@ -1,0 +1,72 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
+import redis.asyncio as redis
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from warden import __version__
+from warden.api.deps import expiry_worker
+from warden.api.routes import router
+from warden.api.schemas import HealthResponse
+from warden.config import settings
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.redis = redis.from_url(settings.redis_url, decode_responses=True)
+    worker = asyncio.create_task(expiry_worker(app))
+    yield
+    worker.cancel()
+    with suppress(asyncio.CancelledError):
+        await worker
+    await app.state.redis.aclose()
+
+
+app = FastAPI(
+    title="Warden",
+    description="Oversight & accountability control plane for AI agents",
+    version=__version__,
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(router)
+
+
+@app.get("/health", response_model=HealthResponse)
+async def health() -> HealthResponse:
+    return HealthResponse(status="ok", version=__version__)
+
+
+@app.get("/ready")
+async def ready():
+    """Readiness probe — checks Postgres and Redis connectivity."""
+    checks = {"postgres": False, "redis": False}
+
+    try:
+        from sqlalchemy import text
+
+        from warden.db.session import engine
+
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        checks["postgres"] = True
+    except Exception:
+        pass
+
+    try:
+        await app.state.redis.ping()
+        checks["redis"] = True
+    except Exception:
+        pass
+
+    all_ok = all(checks.values())
+    return {"status": "ready" if all_ok else "degraded", "checks": checks}
